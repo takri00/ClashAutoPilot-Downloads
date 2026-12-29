@@ -1,0 +1,36 @@
+name: Check Mac Gatekeeper
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-mac.yml']
+permissions: {}
+jobs:
+  assess:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Assess published DMG and app
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 2 -o test.dmg 'https://github.com/takri00/ClashAutoPilot-Downloads/releases/download/v0.2.3/ClashAutoPilot_0.2.3_macOS_arm64.dmg'
+          echo '2b53452643afe36362f0fc6bb96eb1c4fc4e46873cd626c99d4a9c39c3439096  test.dmg' | shasum -a 256 -c -
+          hdiutil verify test.dmg
+          mkdir mount-gatekeeper
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/mount-gatekeeper" test.dmg
+          trap 'hdiutil detach "$PWD/mount-gatekeeper"' EXIT
+          ditto mount-gatekeeper/ClashAutoPilot.app ./ClashAutoPilot.app
+          dmg=0
+          app=0
+          echo '::group::Gatekeeper: published disk image'
+          spctl --assess --type open --context context:primary-signature -vvv test.dmg || dmg=$?
+          echo '::endgroup::'
+          echo '::group::Gatekeeper: application from the disk image'
+          syspolicy_check distribution ./ClashAutoPilot.app || app=$?
+          echo '::endgroup::'
+          printf 'DMG policy exit: %s\nApp distribution policy exit: %s\n' "$dmg" "$app" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$dmg" = 0 && test "$app" = 0
