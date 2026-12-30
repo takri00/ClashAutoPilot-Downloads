@@ -1,0 +1,30 @@
+name: Package macOS 0.2.3 with instructions
+on:
+  push:
+    branches: [macos-guide-package-0.2.3]
+    paths:
+      - '.github/workflows/package-macos-guide.yml'
+      - 'macos-guide-0.2.3/**'
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pack and verify original DMG with both guides
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd macos-guide-0.2.3
+          printf '%s\n' 'f08ee034e1ba1a4ff5cde044fed5b6f96183d7c9d6f1bb19c0f06eebed50e6c3  01_Mac_Gatekeeper.png' 'a7cc5404cd16cabba1de7f1512ed2b59e52446ae27c644bac7547383f447da15  02_Mac_Gatekeeper.png' | sha256sum -c
+          gh release download v0.2.3 --repo takri00/ClashAutoPilot-Downloads --pattern 'ClashAutoPilot_0.2.3_macOS_arm64.dmg'
+          echo '2b53452643afe36362f0fc6bb96eb1c4fc4e46873cd626c99d4a9c39c3439096  ClashAutoPilot_0.2.3_macOS_arm64.dmg' | sha256sum -c
+          zip -0 ClashAutoPilot_0.2.3_macOS_arm64_with_guide.zip ClashAutoPilot_0.2.3_macOS_arm64.dmg 01_Mac_Gatekeeper.png 02_Mac_Gatekeeper.png
+          unzip -t ClashAutoPilot_0.2.3_macOS_arm64_with_guide.zip
+          gh release upload v0.2.3 ClashAutoPilot_0.2.3_macOS_arm64_with_guide.zip --repo takri00/ClashAutoPilot-Downloads
