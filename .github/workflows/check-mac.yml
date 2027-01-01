@@ -8,29 +8,39 @@ permissions: {}
 jobs:
   assess:
     runs-on: macos-15
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
-      - name: Assess published DMG and app
+      - name: Assess published DMG inside release ZIP and app
         shell: bash
         run: |
           set -euo pipefail
           sw_vers
           test "$(uname -m)" = arm64
           cd "$RUNNER_TEMP"
-          curl -fL --retry 2 -o test.dmg 'https://github.com/takri00/ClashAutoPilot-Downloads/releases/download/v0.2.3/ClashAutoPilot_0.2.3_macOS_arm64.dmg'
+          curl -fL --retry 2 -o test.zip 'https://github.com/takri00/ClashAutoPilot-Downloads/releases/download/v0.2.3/ClashAutoPilot_0.2.3_macOS_arm64_with_guide.zip'
+          echo '0af74c2045aa7c28295f4a882ae87ff80b228df71fb2455db614f027e5af4513  test.zip' | shasum -a 256 -c -
+          unzip -t test.zip
+          unzip -p test.zip 'ClashAutoPilot_0.2.3_macOS_arm64.dmg' > test.dmg
           echo '2b53452643afe36362f0fc6bb96eb1c4fc4e46873cd626c99d4a9c39c3439096  test.dmg' | shasum -a 256 -c -
           hdiutil verify test.dmg
           mkdir mount-gatekeeper
           hdiutil attach -readonly -nobrowse -mountpoint "$PWD/mount-gatekeeper" test.dmg
           trap 'hdiutil detach "$PWD/mount-gatekeeper"' EXIT
           ditto mount-gatekeeper/ClashAutoPilot.app ./ClashAutoPilot.app
+          echo '## Published Mac ZIP/DMG integrity verified' >> "$GITHUB_STEP_SUMMARY"
+          echo '::group::Code signature details (not a Gatekeeper acceptance)'
+          codesign -dv --verbose=4 ./ClashAutoPilot.app || true
+          signature=0
+          codesign --verify --deep --strict --verbose=2 ./ClashAutoPilot.app || signature=$?
+          echo '::endgroup::'
           dmg=0
           app=0
           echo '::group::Gatekeeper: published disk image'
+          spctl --status
           spctl --assess --type open --context context:primary-signature -vvv test.dmg || dmg=$?
           echo '::endgroup::'
           echo '::group::Gatekeeper: application from the disk image'
           syspolicy_check distribution ./ClashAutoPilot.app || app=$?
           echo '::endgroup::'
-          printf 'DMG policy exit: %s\nApp distribution policy exit: %s\n' "$dmg" "$app" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$dmg" = 0 && test "$app" = 0
+          printf 'Code signature verification exit: %s\nDMG policy exit: %s\nApp distribution policy exit: %s\n' "$signature" "$dmg" "$app" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$dmg" = 0 && test "$app" = 0 && test "$signature" = 0
